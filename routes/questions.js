@@ -9,7 +9,8 @@ const {
   deleteQuestion,
   updateQuestionReview,
   getQuizQuestions,
-  bulkCreateQuestions
+  bulkCreateQuestions,
+  getDailyQuizQuestions 
 } = require('../controllers/questionController');
 
 const validate=require('../middleware/validate');
@@ -21,6 +22,7 @@ router
     .post(createQuestion);
 
 router.get('/quiz', getQuizQuestions);
+router.get('/daily', getDailyQuizQuestions);
 
 router
     .route('/:id')

@@ -36,107 +36,134 @@ const searchQuestions=async (req,res)=>{
     }
 };
 
-const getStats=async (req,res)=>{
-    try {
-        const totalSubjects=await Subject.countDocuments();
-        const totalQuestions=await Question.countDocuments();
-        const overallStats=await Question.aggregate([
-            {
-                $group:{
-                    _id:null,
-                    totalCorrect:{$sum:'$correctCount'},
-                    totalIncorrect:{$sum:'$incorrectCount'}
-                }
-            }
+const getStats = async (req, res) => {
+  try {
+    const totalSubjects = await Subject.countDocuments();
+    const totalQuestions = await Question.countDocuments();
+
+    // 1. Calculate Overall Stats
+    const overallStats = await Question.aggregate([
+      {
+        $group: {
+          _id: null,
+          totalCorrect: { $sum: '$correctCount' },
+          totalIncorrect: { $sum: '$incorrectCount' },
+        },
+      },
+    ]);
+
+    let overallMastery = 0;
+    let masteredQuestions = 0;
+
+    if (overallStats && overallStats.length > 0) {
+      const { totalCorrect = 0, totalIncorrect = 0 } = overallStats[0];
+      const totalAttempts = totalCorrect + totalIncorrect;
+      if (totalAttempts > 0) {
+        overallMastery = Math.round((totalCorrect / totalAttempts) * 100);
+      }
+    }
+
+    masteredQuestions = await Question.countDocuments({
+      $expr: { $gt: ['$correctCount', '$incorrectCount'] },
+    });
+
+    // 2. Calculate Study Streak
+    // Get unique dates (YYYY-MM-DD) when questions were reviewed, sorted descending
+    const reviewedDates = await Question.aggregate([
+      { $match: { lastReviewed: { $ne: null } } },
+      {
+        $group: {
+          _id: { $dateToString: { format: '%Y-%m-%d', date: '$lastReviewed' } },
+        },
+      },
+      { $sort: { _id: -1 } }, // Newest dates first
+    ]);
+
+    let streak = 0;
+    if (reviewedDates.length > 0) {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0); // Normalize to midnight
+      
+      let checkDate = new Date(today);
+      
+      // If they didn't study today, check if they studied yesterday
+      const todayStr = checkDate.toISOString().split('T')[0];
+      const latestReviewStr = reviewedDates[0]._id;
+
+      if (latestReviewStr !== todayStr) {
+        // Not studied today? Move checkDate to yesterday to see if streak is still alive
+        checkDate.setDate(checkDate.getDate() - 1);
+      }
+
+      for (const record of reviewedDates) {
+        const recordDateStr = record._id;
+        const checkDateStr = checkDate.toISOString().split('T')[0];
+
+        if (recordDateStr === checkDateStr) {
+          // They studied on this day! Increment streak and move back one day.
+          streak++;
+          checkDate.setDate(checkDate.getDate() - 1);
+        } else if (recordDateStr < checkDateStr) {
+          // There's a gap. Streak is broken.
+          break;
+        }
+      }
+    }
+
+    // 3. Subject Breakdown (Safe approach)
+    const subjects = await Subject.find();
+    const subjectStats = await Promise.all(
+      subjects.map(async (subject) => {
+        const stats = await Question.aggregate([
+          { $match: { subjectId: subject._id } },
+          {
+            $group: {
+              _id: null,
+              totalCorrect: { $sum: '$correctCount' },
+              totalIncorrect: { $sum: '$incorrectCount' },
+              questionCount: { $sum: 1 },
+            },
+          },
         ]);
 
-        let overallMastery=0;
-        let masteredQuestions=0;
-        if(overallStats.length>0){
-            const {totalCorrect,totalIncorrect}=overallStats[0];
-            const totalAttempts=totalCorrect+totalIncorrect;
-            if (totalAttempts>0){
-                overallMastery=Math.round((totalCorrect/totalAttempts)*100);
-            }
-            masteredQuestions=await Question.countDocuments({
-                $expr:{$gt:['$correctCount','$incorrectCount']}
-            })
+        let mastery = 0;
+        let questionCount = 0;
+
+        if (stats.length > 0) {
+          const { totalCorrect = 0, totalIncorrect = 0 } = stats[0];
+          const attempts = totalCorrect + totalIncorrect;
+          questionCount = stats[0].questionCount || 0;
+          if (attempts > 0) {
+            mastery = Math.round((totalCorrect / attempts) * 100);
+          }
         }
-        const subjectStats=await Question.aggregate([
-            {
-                $group:{
-                    _id:'$subjectId',
-                    totalQuestions:{$sum:1},
-                    totalCorrect:{$sum:'$correctCount'},
-                    totalIncorrect:{$sum:'$incorrectCount'}
-                }
-            },
-            {
-                $lookup:{
-                    from:'subjects',
-                    localField:'_id',
-                    foreignField:'_id',
-                    as:'subjectInfo'
-                }
-            },
-            {
-                $unwind:'$subjectInfo'
-            },
-            {
-                $project:{
-                    _id:0,
-                    subjectId:'$_id',
-                    name:'$subjectInfo.name',
-                    icon:'$subjectInfo.icon',
-                    questionCount:'$totalQuestions',
-                    mastery:{
-                        $cond:[
-                            {
-                                $eq:[{$add:['$totalCorrect','$totalIncorrect']},0],
-                            },
-                            0,
-                            {
-                                $round:[
-                                    {
-                                        $multiply:[
-                                            {
-                                                $divide:[
-                                                    '$totalCorrect',
-                                                    {
-                                                        $add:[
-                                                            '$totalCorrect',
-                                                            '$totalIncorrect'
-                                                        ]
-                                                    }
-                                                ]
-                                            },
-                                            100
-                                        ]
-                                    },
-                                    0
-                                ]
-                            }
-                        ]
-                    }
-                }
-            }
-        ]);
-        res.status(200).json({
-            success:true,
-            data:{
-                totalSubjects,
-                totalQuestions,
-                masteredQuestions,
-                overallMastery,
-                subjectStats,
-                streak:4,
-            }
-        })
-    } catch (error) {
-        console.error('❌ getStats error:', error);
-        res.status(500).json({ success: false, error: 'Failed to get stats' });
-    }
-}
+
+        return {
+          subjectId: subject._id,
+          name: subject.name,
+          icon: subject.icon,
+          questionCount,
+          mastery,
+        };
+      })
+    );
+
+    res.status(200).json({
+      success: true,
+      data: {
+        totalSubjects,
+        totalQuestions,
+        masteredQuestions,
+        overallMastery,
+        subjectStats,
+        streak, // ✅ Real streak calculation
+      },
+    });
+  } catch (error) {
+    console.error('❌ getStats error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+};
 
 module.exports = {
     getStats,

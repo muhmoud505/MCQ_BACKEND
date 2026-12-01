@@ -70,6 +70,22 @@ const questionSchema= new mongoose.Schema({
         type:Date,
         default:null
     },
+    interval:{
+        type:Number,
+        default:0
+    },
+    easeFactor:{
+        type:Number,
+        default:2.5
+    },
+    repetition:{
+        type:Number,
+        default:0
+    },
+    dueDate:{
+        type:Date,
+        default:Date.now
+    }
 },{timestamps:true});
 
 questionSchema.index({subjectId:1});
