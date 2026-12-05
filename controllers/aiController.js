@@ -87,6 +87,9 @@ const explainMistake=async(req,res)=>{
                 error:'Missing required fields: question, correctAnswer, userAnswer'
             });
         }
+        if (!groq) {
+            return res.status(503).json({ success: false, error: 'AI explanation is unavailable. The server is missing its Groq API key.' });
+        }
         const prompt = `
       You are a helpful computer science tutor.
       The user was asked this question: "${question}"
@@ -96,12 +99,15 @@ const explainMistake=async(req,res)=>{
       In 2-3 sentences, explain specifically WHY the user's choice is incorrect and WHY the correct answer is right. 
       Be encouraging but direct. Do not use conversational filler (e.g., "Sure, I can help with that").
     `;
-    const completion=await openii.chat.completions.create({
+    const completion=await groq.chat.completions.create({
       model: 'openai/gpt-oss-120b', // Your Groq model
         messages:[{role:'user',content:prompt}],
         temperature:0.7,
     });
-    const explanation=completion.choices?.[0]?.message?.content;
+    const explanation=completion.choices?.[0]?.message?.content?.trim();
+    if (!explanation) {
+        return res.status(502).json({ success: false, error: 'The AI returned an empty explanation. Please try again.' });
+    }
     res.status(200).json({
         success:true,
         explanation:explanation
