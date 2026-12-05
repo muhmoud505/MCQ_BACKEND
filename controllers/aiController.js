@@ -77,4 +77,42 @@ const generateQuestions = async (req,res)=>{
     })
     }
 }
-module.exports={generateQuestions};
+
+const explainMistake=async(req,res)=>{
+    try{
+        const {question,correctAnswer,userAnswer}=req.body ?? {};
+        if(!question || !correctAnswer || !userAnswer){
+            return res.status(400).json({
+                success:false,
+                error:'Missing required fields: question, correctAnswer, userAnswer'
+            });
+        }
+        const prompt = `
+      You are a helpful computer science tutor.
+      The user was asked this question: "${question}"
+      The correct answer is: "${correctAnswer}"
+      The user incorrectly chose: "${userAnswer}"
+      
+      In 2-3 sentences, explain specifically WHY the user's choice is incorrect and WHY the correct answer is right. 
+      Be encouraging but direct. Do not use conversational filler (e.g., "Sure, I can help with that").
+    `;
+    const completion=await openii.chat.completions.create({
+      model: 'openai/gpt-oss-120b', // Your Groq model
+        messages:[{role:'user',content:prompt}],
+        temperature:0.7,
+    });
+    const explanation=completion.choices?.[0]?.message?.content;
+    res.status(200).json({
+        success:true,
+        explanation:explanation
+    });
+    }catch(error){
+        console.error('❌ explainMistake error:', error);
+        res.status(500).json({
+            success:false,
+            error:'Failed to generate explanation'
+        });
+    }
+}
+
+module.exports={generateQuestions,explainMistake};
