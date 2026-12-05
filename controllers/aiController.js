@@ -3,7 +3,7 @@ const Question=require('../models/Question');
 const Subject=require('../models/Subject');
 const parseBulkText=require('../utils/parseBulkText');
 const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
+  apiKey: process.env.GROK_API_KEY,
 });
 
 const generateQuestions = async (req,res)=>{
