@@ -2,18 +2,23 @@ const OpenAI = require("openai");
 const Question=require('../models/Question');
 const Subject=require('../models/Subject');
 const parseBulkText=require('../utils/parseBulkText');
-const openai = new OpenAI({
-  apiKey: process.env.GROK_API_KEY,
-});
+const groqApiKey = process.env.GROQ_API_KEY?.trim() || process.env.GROK_API_KEY?.trim();
+const groq = groqApiKey ? new OpenAI({
+  apiKey: groqApiKey,
+  baseURL: 'https://api.groq.com/openai/v1',
+}) : null;
 
 const generateQuestions = async (req,res)=>{
     try{
-        const {subjectId,notesText}=req.body;
-        if(!notesText || notesText.trim()<20){
+        const {subjectId,notesText}=req.body ?? {};
+        if(typeof notesText !== 'string' || notesText.trim().length < 20){
             return res.status(400).json({
                 success:false,
                 error:'Please provide more text to generate questions.'
             })
+        }
+        if (!groq) {
+            return res.status(503).json({ success: false, error: 'AI question generation is unavailable. The server is missing its Groq API key.' });
         }
         const subject = await Subject.findById(subjectId);
         if(!subject){
@@ -39,12 +44,12 @@ const generateQuestions = async (req,res)=>{
       Notes:
       ${notesText}
         `
-        const completion = await openai.chat.completions.create({
+        const completion = await groq.chat.completions.create({
             model: 'openai/gpt-oss-120b', // ✅ Use a Groq-supported model
             messages:[{role:'user',content:prompt}],
             temperature:0.7,
         });
-        const generatedText = completion.choices[0].message.content;
+        const generatedText = completion.choices?.[0]?.message?.content;
         const questionsToInsert=parseBulkText(generatedText,subjectId);
         if(questionsToInsert.length===0){
             return res.status(500).json({
@@ -68,7 +73,7 @@ const generateQuestions = async (req,res)=>{
     console.error('❌ generateQuestions error:', error);
     res.status(500).json({
         success:false,
-        error:'Failed to generate AI quesions'
+        error:'Failed to generate AI questions'
     })
     }
 }
