@@ -40,7 +40,7 @@ const generateQuestions = async (req,res)=>{
       ${notesText}
         `
         const completion = await openai.chat.completions.create({
-            model: 'gpt-4o-mini',
+            model: 'openai/gpt-oss-120b', // ✅ Use a Groq-supported model
             messages:[{role:'user',content:prompt}],
             temperature:0.7,
         });
