@@ -46,13 +46,25 @@ const parseBulkText = (rawText, subjectId) => {
       difficulty: 'medium',
     };
 
-    if (type === 'multiple_choice') {
-      questionObj.options = options;
-      const correctIndex = options.findIndex(
-        (opt) => opt.toLowerCase() === answerText.toLowerCase()
-      );
-      questionObj.correctOptionIndex = correctIndex !== -1 ? correctIndex : 0;
-    }
+   if (type === 'multiple_choice') {
+  if (options.length < 2) {
+    continue;
+  }
+
+  const correctIndex = options.findIndex(
+    (opt) =>
+      opt.trim().toLowerCase() ===
+      answerText.trim().toLowerCase()
+  );
+
+  if (correctIndex === -1) {
+    continue;
+  }
+
+  questionObj.options = options;
+  questionObj.correctOptionIndex = correctIndex;
+  questionObj.answer = options[correctIndex];
+}
 
     if (type === 'true_false') {
       questionObj.correctBoolean = answerText.toLowerCase() === 'true';
