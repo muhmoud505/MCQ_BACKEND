@@ -3,6 +3,10 @@ const express=require('express');
 const mongoose=require('mongoose')
 const cors=require('cors');
 const connectDB=require('./config/db');
+const User = require('./models/User');
+const AuthSession = require('./models/AuthSession');
+
+
 // ============================================================
 // CONNECT TO MONGODB
 // ============================================================
@@ -22,6 +26,7 @@ app.get('/',(req,res)=>{
         timestamp: new Date().toISOString()
     })
 });
+app.use('/api/auth', require('./routes/auth'));
 app.use('/api/subjects',require('./routes/subjects'))
 app.use('/api/questions',require('./routes/questions'))
 app.use('/api',require('./routes/misc'));
@@ -38,12 +43,35 @@ app.use((err,req,res,next)=>{
 // START SERVER
 // ============================================================
 const PORT=process.env.PORT || 5000;
-app.listen(PORT,'0.0.0.0',()=>{
-     console.log('');
-  console.log('===========================================');
-  console.log(`🚀 Server running on port ${PORT}`);
-  console.log(`🌐 http://0.0.0.0:${PORT}`);
-  console.log(`🔧 Environment: ${process.env.NODE_ENV || 'development'}`);
-  console.log('===========================================');
-  console.log('');
-})
+const startServer=async()=>{
+    try{
+        if(
+            !process.env.JWT_SECRET ||
+            Buffer.byteLength(process.env.JWT_SECRET,'utf8')<32
+        ){
+            throw new Error('A strong JWT_SECRET is required')
+        }
+        if (
+  !process.env.JWT_REFRESH_SECRET ||
+  Buffer.byteLength(
+    process.env.JWT_REFRESH_SECRET,
+    'utf8'
+  ) < 32 ||
+  process.env.JWT_REFRESH_SECRET === process.env.JWT_SECRET
+) {
+  throw new Error(
+    'A separate strong JWT_REFRESH_SECRET is required'
+  );
+}
+        await connectDB()
+        await User.init();
+        await AuthSession.init();
+        app.listen(PORT,'0.0.0.0',()=>{
+            console.log(`Server running on port ${PORT}`)
+        })
+    }catch(error){
+    console.error('Server startup failed:', error.message);
+    process.exit(1)
+    }
+}
+startServer();
