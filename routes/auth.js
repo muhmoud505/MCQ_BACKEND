@@ -28,7 +28,7 @@ const authLimiter=rateLimit({
   windowMs: 15 * 60 * 1000,
     max:20,
     standardHeaders:true,
-    legacyHeader:false,
+  legacyHeaders:false,
     message:{
         success:false,
         error:'Too many attempts. Please try again later'
@@ -37,8 +37,8 @@ const authLimiter=rateLimit({
 const sessionLimiter=rateLimit({
     windowMs:15*60*1000,
     max:60,
-    standardHeader:true,
-    legacyHeader:false,
+    standardHeaders:true,
+    legacyHeaders:false,
     message:{
         success:false,
         error:'Too many session requests'

@@ -1,7 +1,7 @@
 const { body } = require('express-validator');
 
 const emailRule=( ) =>{
-    body('email')
+    return body('email')
     .isString()
     .withMessage('Email must be a string')
     .bail()
@@ -14,7 +14,7 @@ const emailRule=( ) =>{
 };
 
 const passwordRule=(minimumLength)=>{
-    body('password')
+    return body('password')
     .isString()
     .withMessage('Password must be a string')
     .bail()
