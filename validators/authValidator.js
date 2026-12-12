@@ -52,4 +52,4 @@ const refreshRules=()=>[
     .withMessage('Invalid refresh token length')
 ]
 
-modules.exports={registerRules, loginRules,refreshRules};
+module.exports={registerRules, loginRules,refreshRules};
