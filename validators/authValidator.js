@@ -37,7 +37,7 @@ const registerRules= ()=>[
     .isLength({min: 2, max: 100})
     .withMessage('Name must contain  2 to 100 characters '),
     emailRule(),
-    passwordRule(15),
+    passwordRule(13),
 ];
 const loginRules=()=>[
     emailRule(),
