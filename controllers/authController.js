@@ -107,7 +107,7 @@ const refresh = async (req,res)=>{
         const userExists=await User.exists({
             _id:decoded.sub
         })
-        if(userExists){
+        if(!userExists){
             return res.status(401).json({
                 success:false,
                 error:'User no longer exists'
