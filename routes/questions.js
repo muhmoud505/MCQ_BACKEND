@@ -1,5 +1,5 @@
-const express=require('express');
-const router= express.Router();
+const express = require('express');
+const router = express.Router();
 
 const {
   getQuestions,
@@ -10,29 +10,62 @@ const {
   updateQuestionReview,
   getQuizQuestions,
   bulkCreateQuestions,
-  getDailyQuizQuestions 
+  getDailyQuizQuestions,
 } = require('../controllers/questionController');
 
-const validate=require('../middleware/validate');
-const { bulkCreateQuestionRules } = require('../validators/questionValidator');
+const validate = require('../middleware/validate');
+
+const {
+  questionIdRules,
+  createQuestionRules,
+  updateQuestionRules,
+  bulkCreateQuestionRules,
+  reviewQuestionRules,
+} = require('../validators/questionValidator');
 
 router
-    .route('/')
-    .get(getQuestions)
-    .post(createQuestion);
+  .route('/')
+  .get(getQuestions)
+  .post(
+    createQuestionRules(),
+    validate,
+    createQuestion
+  );
 
 router.get('/quiz', getQuizQuestions);
+
 router.get('/daily', getDailyQuizQuestions);
 
-router
-    .route('/:id')
-    .get(getQuestionById)
-    .put(updateQuestion)
-    .delete(deleteQuestion);
+router.post(
+  '/bulk',
+  bulkCreateQuestionRules(),
+  validate,
+  bulkCreateQuestions
+);
 
 router
-    .route('/:id/review')
-    .patch(updateQuestionReview);
+  .route('/:id')
+  .get(
+    questionIdRules(),
+    validate,
+    getQuestionById
+  )
+  .put(
+    updateQuestionRules(),
+    validate,
+    updateQuestion
+  )
+  .delete(
+    questionIdRules(),
+    validate,
+    deleteQuestion
+  );
 
-router.post('/bulk', bulkCreateQuestionRules(), validate, bulkCreateQuestions);
-module.exports=router;
+router.patch(
+  '/:id/review',
+  reviewQuestionRules(),
+  validate,
+  updateQuestionReview
+);
+
+module.exports = router;

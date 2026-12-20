@@ -17,7 +17,7 @@ const authSessionSchema=new mongoose.Schema({
         required:true,
         expires:0,
     },
-    revokeAt:{
+    revokedAt:{
         type:Date,
         default:null
     },
