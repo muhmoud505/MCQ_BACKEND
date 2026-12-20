@@ -111,6 +111,14 @@ const createSubject = async (req, res) => {
 const updateSubject= async(req,res)=>{
     try {
         const {name,description,icon}=req.body;
+        const existing = await Subject.findOne({
+          userId: req.user._id,
+          name: name.trim(),
+          _id: { $ne: req.params.id },
+        });
+        if (existing) {
+          return res.status(409).json({ success: false, error: 'Subject with this name already exists' });
+        }
 
         const subject = await Subject.findOneAndUpdate(
   {

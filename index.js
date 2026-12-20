@@ -5,6 +5,7 @@ const cors=require('cors');
 const connectDB=require('./config/db');
 const User = require('./models/User');
 const AuthSession = require('./models/AuthSession');
+const ReviewHistory = require('./models/ReviewHistory');
 const protect = require('./middleware/auth');
 
 // ============================================================
@@ -83,6 +84,7 @@ const startServer=async()=>{
         await connectDB()
         await User.init();
         await AuthSession.init();
+        await ReviewHistory.init();
         app.listen(PORT,'0.0.0.0',()=>{
             console.log(`Server running on port ${PORT}`)
         })

@@ -2,6 +2,8 @@ const { body, param } = require('express-validator');
 
 const questionIdRules = () => [
   param('id')
+    .isString()
+    .bail()
     .isMongoId()
     .withMessage('Invalid question ID'),
 ];
@@ -23,10 +25,14 @@ const questionRules = () => [
 
   body('difficulty')
     .optional()
+    .isString()
+    .bail()
     .isIn(['easy', 'medium', 'hard'])
     .withMessage('Invalid difficulty'),
 
   body('type')
+    .isString()
+    .bail()
     .isIn([
       'flashcard',
       'multiple_choice',
@@ -55,7 +61,7 @@ const questionRules = () => [
     .isLength({ max: 100 }),
 
   body().custom((data) => {
-    if (!data || typeof data !== 'object') {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
       throw new Error('Invalid question data');
     }
 
@@ -144,6 +150,8 @@ const questionRules = () => [
 
 const createQuestionRules = () => [
   body('subjectId')
+    .isString()
+    .bail()
     .isMongoId()
     .withMessage('Invalid subject ID'),
 
@@ -157,6 +165,8 @@ const updateQuestionRules = () => [
 
 const bulkCreateQuestionRules = () => [
   body('subjectId')
+    .isString()
+    .bail()
     .isMongoId()
     .withMessage('Invalid subject ID'),
 

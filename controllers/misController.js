@@ -1,6 +1,7 @@
 const Question = require('../models/Question');
-const Subject = require('../models/Subject');;
-const mongoose=require('mongoose');
+const Subject = require('../models/Subject');
+const ReviewHistory = require('../models/ReviewHistory');
+const { summarizeStudyActivity } = require('../utils/studyActivity');
 
 
 const searchQuestions=async (req,res)=>{
@@ -98,53 +99,28 @@ const getStats = async (req, res) => {
       $expr: { $gt: ['$correctCount', '$incorrectCount'] },
     });
 
-    // 2. Calculate Study Streak
-    // Get unique dates (YYYY-MM-DD) when questions were reviewed, sorted descending
-    const reviewedDates = await Question.aggregate([
-     {
-  $match: {
-    userId,
-    lastReviewed: { $ne: null },
-  },
-},
+    // 2. Use durable review history instead of overwritten timestamps.
+    const history = await ReviewHistory.aggregate([
+      { $match: { userId } },
       {
         $group: {
-          _id: { $dateToString: { format: '%Y-%m-%d', date: '$lastReviewed' } },
+          _id: { $dateToString: { format: '%Y-%m-%d', date: '$reviewedAt', timezone: 'UTC' } },
+          reviewCount: { $sum: { $cond: [{ $eq: ['$kind', 'review'] }, 1, 0] } },
+          hasLegacy: { $max: { $cond: [{ $eq: ['$kind', 'legacy'] }, 1, 0] } },
         },
       },
-      { $sort: { _id: -1 } }, // Newest dates first
     ]);
 
-    let streak = 0;
-    if (reviewedDates.length > 0) {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0); // Normalize to midnight
-      
-      let checkDate = new Date(today);
-      
-      // If they didn't study today, check if they studied yesterday
-      const todayStr = checkDate.toISOString().split('T')[0];
-      const latestReviewStr = reviewedDates[0]._id;
+    // Until old questions are reviewed again, their lastReviewed dates
+    // still count as evidence of study, without invented attempt counts.
+    const legacyDates = await Question.aggregate([
+      { $match: { userId, lastReviewed: { $type: 'date' } } },
+      { $group: {
+        _id: { $dateToString: { format: '%Y-%m-%d', date: '$lastReviewed', timezone: 'UTC' } },
+      } },
+    ]);
 
-      if (latestReviewStr !== todayStr) {
-        // Not studied today? Move checkDate to yesterday to see if streak is still alive
-        checkDate.setDate(checkDate.getDate() - 1);
-      }
-
-      for (const record of reviewedDates) {
-        const recordDateStr = record._id;
-        const checkDateStr = checkDate.toISOString().split('T')[0];
-
-        if (recordDateStr === checkDateStr) {
-          // They studied on this day! Increment streak and move back one day.
-          streak++;
-          checkDate.setDate(checkDate.getDate() - 1);
-        } else if (recordDateStr < checkDateStr) {
-          // There's a gap. Streak is broken.
-          break;
-        }
-      }
-    }
+    const { streak, weeklyActivity } = summarizeStudyActivity(history, legacyDates);
 
     // 3. Subject Breakdown (Safe approach)
 const subjects = await Subject.find({
@@ -198,12 +174,13 @@ const subjects = await Subject.find({
         masteredQuestions,
         overallMastery,
         subjectStats,
-        streak, // ✅ Real streak calculation
+        streak,
+        weeklyActivity,
       },
     });
   } catch (error) {
     console.error('❌ getStats error:', error);
-    res.status(500).json({ success: false, error: error.message });
+    res.status(500).json({ success: false, error: 'Failed to load statistics' });
   }
 };
 

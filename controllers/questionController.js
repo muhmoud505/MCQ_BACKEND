@@ -1,6 +1,7 @@
 const  mongoose = require('mongoose');
 const Question=require('../models/Question');
 const Subject=require('../models/Subject');
+const ReviewHistory = require('../models/ReviewHistory');
 const parseBulkText=require('../utils/parseBulkText');
 const { calculateNextReview } = require('../utils/srs');
 const pickQuestionFields = require(
@@ -28,15 +29,17 @@ if (subjectId !== undefined) {
 
   filter.subjectId = subjectId;
 }
-        const pageNum=parseInt(page);
-        const limitNum=parseInt(limit);
+        const pageNum=Number(page);
+        const limitNum=Number(limit);
         const skip=(pageNum-1)*limitNum;
         if (
   !Number.isSafeInteger(pageNum) ||
   pageNum < 1 ||
   !Number.isSafeInteger(limitNum) ||
   limitNum < 1 ||
-  limitNum > 100
+  limitNum > 100 ||
+  !Number.isSafeInteger(skip) ||
+  skip > 1000000
 ) {
   return res.status(400).json({
     success: false,
@@ -45,7 +48,7 @@ if (subjectId !== undefined) {
 }
         const total= await Question.countDocuments(filter);
         const questions=await Question.find(filter)
-        .sort({createdAt:-1})
+        .sort({createdAt:-1, _id:-1})
         .skip(skip)
         .limit(limitNum);
         res.status(200).json({
@@ -236,55 +239,75 @@ const deleteQuestion = async (req, res) => {
 
 const updateQuestionReview = async (req, res) => {
   try {
-    let { rating, isCorrect } = req.body; // rating: 1, 2, 3, or 4
-
-    if (![1, 2, 3, 4].includes(rating)) {
-      return res.status(400).json({ success: false, error: 'Invalid rating. Use 1, 2, 3, or 4.' });
+    const { rating: requestedRating, isCorrect } = req.body;
+    if (![1, 2, 3, 4].includes(requestedRating)) {
+      return res.status(400).json({ success: false, error: 'Invalid rating' });
     }
 
-    const question = await Question.findOne({
-  _id: req.params.id,
-  userId: req.user._id,
-});
+    // Review progress and its history must commit together. Retrying a
+    // transient transaction conflict also prevents lost concurrent updates.
+    const question = await mongoose.connection.transaction(async (session) => {
+      const current = await Question.findOne({
+        _id: req.params.id,
+        userId: req.user._id,
+      }).session(session);
+
+      if (!current) return null;
+
+      const identity = {
+        userId: req.user._id,
+        questionId: current._id,
+        subjectId: current.subjectId,
+      };
+
+      // Preserve existing historical evidence before lastReviewed changes.
+      if (current.lastReviewed) {
+        const recorded = await ReviewHistory.exists({
+          userId: identity.userId,
+          questionId: identity.questionId,
+          reviewedAt: current.lastReviewed,
+        }).session(session);
+        if (!recorded) {
+          await ReviewHistory.create([{
+            ...identity,
+            reviewedAt: current.lastReviewed,
+            kind: 'legacy',
+          }], { session });
+        }
+      }
+
+      const rating = isCorrect === false && current.type !== 'flashcard'
+        ? 1 : requestedRating;
+      const wasCorrect = typeof isCorrect === 'boolean' ? isCorrect : rating >= 3;
+      if (wasCorrect) current.correctCount += 1;
+      else current.incorrectCount += 1;
+
+      const srsData = calculateNextReview(current, rating);
+      Object.assign(current, srsData);
+      await current.save({ session });
+
+      await ReviewHistory.create([{
+        ...identity,
+        reviewedAt: current.lastReviewed,
+        kind: 'review',
+        rating,
+        isCorrect: wasCorrect,
+      }], { session });
+
+      return current;
+    });
+
     if (!question) {
       return res.status(404).json({ success: false, error: 'Question not found' });
     }
-    // If a graded question (MCQ/True-False) was answered wrong, force rating to 1 (Again)
-    // Flashcards keep their self-rated value so "Hard" stays a valid rating
-    if (isCorrect === false && question.type !== 'flashcard') {
-      rating = 1;
-    }
 
-    // 1. Update correct/incorrect counts (for stats)
-    //    Use the actual graded result when provided, else fall back to rating
-    const wasCorrect = typeof isCorrect === 'boolean' ? isCorrect : rating >= 3;
-    if (wasCorrect) {
-      question.correctCount += 1;
-    } else {
-      question.incorrectCount += 1;
-    }
-
-    // 2. Calculate next review using the SM-2 algorithm
-    const srsData = calculateNextReview(question, rating);
-    
-    // 3. Apply the new data
-    question.interval = srsData.interval;
-    question.easeFactor = srsData.easeFactor;
-    question.repetition = srsData.repetition;
-    question.dueDate = srsData.dueDate;
-    question.lastReviewed = srsData.lastReviewed;
-
-    await question.save();
-
-    res.status(200).json({
-      success: true,
-      data: question,
-    });
+    return res.status(200).json({ success: true, data: question });
   } catch (error) {
-    console.error('❌ updateQuestionReview error:', error);
-    res.status(500).json({ success: false, error: 'Failed to update review' });
+    console.error('Review transaction failed:', error.name);
+    return res.status(500).json({ success: false, error: 'Failed to update review' });
   }
 };
+
 const getQuizQuestions = async (req, res) => {
   try {
     const { subjectId, count = 10 } = req.query;

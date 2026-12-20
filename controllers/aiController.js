@@ -12,10 +12,10 @@ const groq = groqApiKey ? new OpenAI({
 const generateQuestions = async (req,res)=>{
     try{
         const {subjectId,notesText}=req.body ?? {};
-        if(typeof notesText !== 'string' || notesText.trim().length < 20){
+        if(typeof notesText !== 'string' || notesText.trim().length < 20 || notesText.trim().length > 20000){
             return res.status(400).json({
                 success:false,
-                error:'Please provide more text to generate questions.'
+                error:'Notes must contain 20–20,000 characters.'
             })
         }
         if (!groq) {
@@ -67,7 +67,7 @@ const subject = await Subject.findOne({
         const questionsToInsert = parseBulkText(
   generatedText,
   subject._id
-).map((question) => ({
+).slice(0, 5).map((question) => ({
   ...question,
   userId: req.user._id,
 }));
@@ -110,10 +110,11 @@ await Subject.updateOne(
 const explainMistake=async(req,res)=>{
     try{
         const {question,correctAnswer,userAnswer}=req.body ?? {};
-        if(!question || !correctAnswer || !userAnswer){
+        if (![question, correctAnswer, userAnswer].every((value) =>
+          typeof value === 'string' && value.trim().length > 0 && value.length <= 2000)) {
             return res.status(400).json({
                 success:false,
-                error:'Missing required fields: question, correctAnswer, userAnswer'
+                error:'Question and answers must be nonempty strings of at most 2,000 characters'
             });
         }
         if (!groq) {

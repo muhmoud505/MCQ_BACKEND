@@ -1,5 +1,7 @@
 const express=require('express');
 const router=express.Router();
+const validate = require('../middleware/validate');
+const { subjectRules, subjectIdRules } = require('../validators/subjectValidator');
 const {
   getSubjects,
   getSubjectById,
@@ -11,12 +13,12 @@ const {
 router
   .route('/')
   .get(getSubjects)
-  .post(createSubject);
+  .post(subjectRules(), validate, createSubject);
 
 router
   .route('/:id')
-  .get(getSubjectById)
-  .put(updateSubject)
-  .delete(deleteSubject);
+  .get(subjectIdRules(), validate, getSubjectById)
+  .put(subjectIdRules(), subjectRules(), validate, updateSubject)
+  .delete(subjectIdRules(), validate, deleteSubject);
 
 module.exports = router;

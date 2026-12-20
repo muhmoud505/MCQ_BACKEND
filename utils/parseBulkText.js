@@ -36,7 +36,7 @@ const parseBulkText = (rawText, subjectId) => {
       type = 'true_false';
     }
 
-    if (!questionText || !answerText) continue;
+    if (!questionText || !answerText || questionText.length > 500 || answerText.length > 1000) continue;
 
     const questionObj = {
       subjectId,
@@ -47,7 +47,9 @@ const parseBulkText = (rawText, subjectId) => {
     };
 
    if (type === 'multiple_choice') {
-  if (options.length < 2) {
+  if (options.length < 2 || options.length > 6 ||
+      options.some((option) => !option || option.length > 1000) ||
+      new Set(options.map((option) => option.toLowerCase())).size !== options.length) {
     continue;
   }
 
