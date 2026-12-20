@@ -5,7 +5,7 @@ const cors=require('cors');
 const connectDB=require('./config/db');
 const User = require('./models/User');
 const AuthSession = require('./models/AuthSession');
-
+const protect = require('./middleware/auth');
 
 // ============================================================
 // CONNECT TO MONGODB
@@ -25,10 +25,28 @@ app.get('/',(req,res)=>{
         timestamp: new Date().toISOString()
     })
 });
-app.use('/api/auth', require('./routes/auth'));
-app.use('/api/subjects',require('./routes/subjects'))
-app.use('/api/questions',require('./routes/questions'))
-app.use('/api',require('./routes/misc'));
+app.use(
+  '/api/auth',
+  require('./routes/auth')
+);
+
+app.use(
+  '/api/subjects',
+  protect,
+  require('./routes/subjects')
+);
+
+app.use(
+  '/api/questions',
+  protect,
+  require('./routes/questions')
+);
+
+app.use(
+  '/api',
+  protect,
+  require('./routes/misc')
+);
 // ============================================================
 // ERROR HANDLING MIDDLEWARE
 // ============================================================

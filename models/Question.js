@@ -2,10 +2,17 @@ const mongoose=require('mongoose');
 
 
 const questionSchema= new mongoose.Schema({
+    userId: {
+  type: mongoose.Schema.Types.ObjectId,
+  ref: 'User',
+  required: [true, 'User ID is required'],
+  immutable: true,
+},
     subjectId:{
         type:mongoose.Schema.Types.ObjectId,
         ref:'Subject',
         required:[true,'Subject ID is required'],
+        immutable: true
       
     },
     question:{
@@ -92,7 +99,16 @@ questionSchema.index({subjectId:1});
 questionSchema.index({subjectId:1, difficulty:1});
 questionSchema.index({subjectId:1, type:1});
 questionSchema.index({subjectId:1, difficulty:1, type:1});
+questionSchema.index({
+  userId: 1,
+  subjectId: 1,
+  createdAt: -1,
+});
 
+questionSchema.index({
+  userId: 1,
+  dueDate: 1,
+});
 questionSchema.virtual('mastery').get(function(){
     const total =this.correctCount + this.incorrectCount;
     if(total === 0) return 0;

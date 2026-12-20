@@ -3,7 +3,9 @@ const Question=require('../models/Question');
 
 const getSubjects= async (req,res)=>{
     try{
-        const subjects= await Subject.find().sort({createdAt:-1})
+        const subjects = await Subject.find({
+  userId: req.user._id,
+}).sort({ createdAt: -1 });
         res.status(200).json(
             {
                 success:true,
@@ -24,7 +26,10 @@ const getSubjects= async (req,res)=>{
 
 const getSubjectById= async (req,res)=>{
     try {
-        const subject=await Subject.findById(req.params.id);
+        const subject = await Subject.findOne({
+  _id: req.params.id,
+  userId: req.user._id,
+});
         if(!subject){
             return res.status(404).json({
                 success:false,
@@ -45,61 +50,85 @@ const getSubjectById= async (req,res)=>{
     }
 };
 
-const createSubject= async (req,res)=>{
-    try {
-        const {name,description,icon}=req.body;
+const createSubject = async (req, res) => {
+  try {
+    const { name, description, icon } = req.body;
 
-        const existing= await Subject.findOne({name:name.trim()});
-        if(existing){
-            return res.status(400).json({
-                success:false,
-                error:'Subject with this name already exists'
-            })
-        }
-
-        const subject= await Subject.create({
-            name,
-            description,
-            icon
-        });
-        res.status(201).json({
-            success:true,
-            data:subject
-        })
-    } catch (error) {
-        console.error('❌ createSubject error:', error);
-        if(error.name==='ValidationError'){
-            const messages=Object.values(error.errors).map((e)=>e.message);
-            return res.status(400).json({
-                success:true,
-                error:'Validation failed',
-                messages,
-            })
-        }
-        res.status(500).json({
-            success:false,
-            error:'Failed to create subject',
-            message:error.message
-        })
-
+    if (
+      typeof name !== 'string' ||
+      !name.trim()
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: 'Subject name is required',
+      });
     }
-}
+
+    const existing = await Subject.findOne({
+      name: name.trim(),
+      userId: req.user._id,
+    });
+
+    if (existing) {
+      return res.status(400).json({
+        success: false,
+        error: 'Subject with this name already exists',
+      });
+    }
+
+    const subject = await Subject.create({
+      name: name.trim(),
+      description,
+      icon,
+      userId: req.user._id,
+    });
+
+    return res.status(201).json({
+      success: true,
+      data: subject,
+    });
+
+  } catch (error) {
+    console.error('createSubject error:', error.name);
+
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({
+        success: false,
+        error: 'Validation failed',
+        messages: Object.values(error.errors)
+          .map((err) => err.message),
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      error: 'Failed to create subject',
+    });
+  }
+};
 
 
 const updateSubject= async(req,res)=>{
     try {
         const {name,description,icon}=req.body;
 
-        const subject = await Subject.findByIdAndUpdate(
-            req.params.id,
-            {
-            name,description,icon
-            },
-            {
-                new:true,
-                runValidators:true
-            }
-    );
+        const subject = await Subject.findOneAndUpdate(
+  {
+    _id: req.params.id,
+    userId: req.user._id,
+  },
+  {
+    $set: {
+      name,
+      description,
+      icon,
+    },
+  },
+  {
+    new: true,
+    runValidators: true,
+  }
+);
     if(!subject){
         return res.status(404).json({
             success:false,
@@ -122,15 +151,25 @@ const updateSubject= async(req,res)=>{
 
 const deleteSubject= async(req,res)=>{
     try {
-        const subject=await Subject.findById(req.params.id);
+        const subject = await Subject.findOne({
+  _id: req.params.id,
+  userId: req.user._id,
+});
         if(!subject){
             return res.status(404).json({
                 success:false,
                 error:'Subject not found'
             })
         }
-        const deletedQuestions=await Question.deleteMany({subjectId:req.params.id});
-        await Subject.findByIdAndDelete(req.params.id);
+        const deletedQuestions = await Question.deleteMany({
+  subjectId: subject._id,
+  userId: req.user._id,
+});
+
+        await Subject.deleteOne({
+  _id: subject._id,
+  userId: req.user._id,
+});
         res.status(200).json({
             success:true,
             message:'Subject Deleted',

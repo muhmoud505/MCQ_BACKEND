@@ -2,6 +2,7 @@ const OpenAI = require("openai");
 const Question=require('../models/Question');
 const Subject=require('../models/Subject');
 const parseBulkText=require('../utils/parseBulkText');
+const mongoose = require('mongoose');
 const groqApiKey = process.env.GROQ_API_KEY?.trim() || process.env.GROK_API_KEY?.trim();
 const groq = groqApiKey ? new OpenAI({
   apiKey: groqApiKey,
@@ -20,7 +21,20 @@ const generateQuestions = async (req,res)=>{
         if (!groq) {
             return res.status(503).json({ success: false, error: 'AI question generation is unavailable. The server is missing its Groq API key.' });
         }
-        const subject = await Subject.findById(subjectId);
+        if (
+  typeof subjectId !== 'string' ||
+  !mongoose.isObjectIdOrHexString(subjectId)
+) {
+  return res.status(400).json({
+    success: false,
+    error: 'Invalid subject ID',
+  });
+}
+
+const subject = await Subject.findOne({
+  _id: subjectId,
+  userId: req.user._id,
+});
         if(!subject){
             return res.status(404).json({
                 success:false,
@@ -50,19 +64,34 @@ const generateQuestions = async (req,res)=>{
             temperature:0.7,
         });
         const generatedText = completion.choices?.[0]?.message?.content;
-        const questionsToInsert=parseBulkText(generatedText,subjectId);
+        const questionsToInsert = parseBulkText(
+  generatedText,
+  subject._id
+).map((question) => ({
+  ...question,
+  userId: req.user._id,
+}));
         if(questionsToInsert.length===0){
             return res.status(500).json({
                 success:false,
                 error:'AI failed to generate questions. Please try again with more detailed notes.'
             });
         }
-        const createdQuestions=await Question.insertMany(questionsToInsert,
-            {
-                runValidators:true,
-            }
-        );
-        await subject.incrementQuestionCountBy(createdQuestions.length);
+        const createdQuestions = await Question.insertMany(
+  questionsToInsert
+);
+
+await Subject.updateOne(
+  {
+    _id: subject._id,
+    userId: req.user._id,
+  },
+  {
+    $inc: {
+      questionCount: createdQuestions.length,
+    },
+  }
+);
         return res.status(201).json({
             success:true,
             message:`AI generated ${createdQuestions.length} questions.`,

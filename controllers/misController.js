@@ -5,21 +5,42 @@ const mongoose=require('mongoose');
 
 const searchQuestions=async (req,res)=>{
     try {
-        const {q}=req.query;
-        if(!q||q.trim().length<3){
-            return res.status(400).json({
-                success:false,
-                error:'Search query must be at least 3 characters long'
-            });
-        }
-        const regex=new RegExp(q,'i');
-        const questions=await Question.find({
-            $or:[
-                {question:regex},
-                {answer:regex},
-                {explanation:regex}
-            ]
-        }).populate('subjectId','name icon').limit(20)
+      const { q } = req.query;
+
+if (
+  typeof q !== 'string' ||
+  q.trim().length < 3 ||
+  q.trim().length > 100
+) {
+  return res.status(400).json({
+    success: false,
+    error: 'Search query must contain 3–100 characters',
+  });
+}
+
+const escapedQuery = q.trim().replace(
+  /[.*+?^${}()|[\]\\]/g,
+  '\\$&'
+);
+
+const regex = new RegExp(escapedQuery, 'i');
+        const questions = await Question.find({
+  userId: req.user._id,
+
+  $or: [
+    { question: regex },
+    { answer: regex },
+    { explanation: regex },
+  ],
+})
+  .populate({
+    path: 'subjectId',
+    select: 'name icon',
+    match: {
+      userId: req.user._id,
+    },
+  })
+  .limit(20);
         
         res.status(200).json({
             success:true,
@@ -38,19 +59,29 @@ const searchQuestions=async (req,res)=>{
 
 const getStats = async (req, res) => {
   try {
-    const totalSubjects = await Subject.countDocuments();
-    const totalQuestions = await Question.countDocuments();
+    const userId = req.user._id;
+    const totalSubjects = await Subject.countDocuments(
+      {
+        userId,
+      }
+    );
+    const totalQuestions = await Question.countDocuments({
+      userId
+    });
 
     // 1. Calculate Overall Stats
-    const overallStats = await Question.aggregate([
-      {
-        $group: {
-          _id: null,
-          totalCorrect: { $sum: '$correctCount' },
-          totalIncorrect: { $sum: '$incorrectCount' },
-        },
-      },
-    ]);
+   const overallStats = await Question.aggregate([
+  {
+    $match: { userId },
+  },
+  {
+    $group: {
+      _id: null,
+      totalCorrect: { $sum: '$correctCount' },
+      totalIncorrect: { $sum: '$incorrectCount' },
+    },
+  },
+]);
 
     let overallMastery = 0;
     let masteredQuestions = 0;
@@ -63,14 +94,19 @@ const getStats = async (req, res) => {
       }
     }
 
-    masteredQuestions = await Question.countDocuments({
+    masteredQuestions = await Question.countDocuments({userId,
       $expr: { $gt: ['$correctCount', '$incorrectCount'] },
     });
 
     // 2. Calculate Study Streak
     // Get unique dates (YYYY-MM-DD) when questions were reviewed, sorted descending
     const reviewedDates = await Question.aggregate([
-      { $match: { lastReviewed: { $ne: null } } },
+     {
+  $match: {
+    userId,
+    lastReviewed: { $ne: null },
+  },
+},
       {
         $group: {
           _id: { $dateToString: { format: '%Y-%m-%d', date: '$lastReviewed' } },
@@ -111,11 +147,17 @@ const getStats = async (req, res) => {
     }
 
     // 3. Subject Breakdown (Safe approach)
-    const subjects = await Subject.find();
-    const subjectStats = await Promise.all(
+const subjects = await Subject.find({
+  userId,
+});    const subjectStats = await Promise.all(
       subjects.map(async (subject) => {
         const stats = await Question.aggregate([
-          { $match: { subjectId: subject._id } },
+        {
+  $match: {
+    userId,
+    subjectId: subject._id,
+  },
+},
           {
             $group: {
               _id: null,

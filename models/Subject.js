@@ -1,6 +1,12 @@
 const mongoose=require('mongoose');
 
 const subjectSchema=new mongoose.Schema({
+      userId: {
+  type: mongoose.Schema.Types.ObjectId,
+  ref: 'User',
+  required: [true, 'User ID is required'],
+  immutable: true,
+},
     name:{
         type:String,
         required:[true,'Subject name is required'],
@@ -21,11 +27,12 @@ const subjectSchema=new mongoose.Schema({
     questionCount:{
         type:Number,
         default:0
-    }
+    },
+  
 
 },{timestamps:true});
-subjectSchema.index({name:1});
-subjectSchema.index({createdAt:-1});
+subjectSchema.index({userId: 1,name:1});
+subjectSchema.index({userId: 1,createdAt:-1});
 
 subjectSchema.methods.incrementQuestionCount = function(){
     this.questionCount++;
