@@ -1,3 +1,4 @@
+const { isReviewId } = require('../utils/reviewAttempt');
 const { body, param } = require('express-validator');
 
 const questionIdRules = () => [
@@ -180,6 +181,10 @@ const bulkCreateQuestionRules = () => [
 
 const reviewQuestionRules = () => [
   ...questionIdRules(),
+
+  body('reviewId')
+    .custom(isReviewId)
+    .withMessage('A valid reviewId is required. Start a new quiz.'),
 
   body('rating')
     .custom((value) => {

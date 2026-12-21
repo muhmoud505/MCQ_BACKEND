@@ -2,6 +2,7 @@ const  mongoose = require('mongoose');
 const Question=require('../models/Question');
 const Subject=require('../models/Subject');
 const ReviewHistory = require('../models/ReviewHistory');
+const { isReviewId, withReviewIds } = require('../utils/reviewAttempt');
 const parseBulkText=require('../utils/parseBulkText');
 const { calculateNextReview } = require('../utils/srs');
 const pickQuestionFields = require(
@@ -237,22 +238,68 @@ const deleteQuestion = async (req, res) => {
   }
 };
 
+// Compare the original request, not the normalized SRS rating.
+const replayReview = async (filter, questionFilter, requestedRating, requestedIsCorrect, session) => {
+  let historyQuery = ReviewHistory.findOne(filter);
+  if (session) historyQuery = historyQuery.session(session);
+  const history = await historyQuery;
+  if (!history) return null;
+
+  if (
+    String(history.questionId) !== String(questionFilter._id) ||
+    history.requestedRating !== requestedRating ||
+    history.requestedIsCorrect !== requestedIsCorrect
+  ) {
+    return { conflict: true };
+  }
+
+  // Return current progress, not an old snapshot that could replace newer data.
+  let questionQuery = Question.findOne(questionFilter);
+  if (session) questionQuery = questionQuery.session(session);
+  return { question: await questionQuery, replayed: true };
+};
+
+const sendReviewResult = (res, result) => {
+  if (result.conflict) {
+    return res.status(409).json({
+      success: false, error: 'Review ID already used for a different submission',
+    });
+  }
+  if (!result.question) {
+    return res.status(404).json({ success: false, error: 'Question not found' });
+  }
+  return res.status(200).json({
+    success: true, data: result.question, replayed: result.replayed,
+  });
+};
+
 const updateQuestionReview = async (req, res) => {
+  const { rating: requestedRating, isCorrect, reviewId } = req.body;
+  if (![1, 2, 3, 4].includes(requestedRating)) {
+    return res.status(400).json({ success: false, error: 'Invalid rating' });
+  }
+  if (!isReviewId(reviewId)) {
+    return res.status(400).json({ success: false, error: 'A valid reviewId is required' });
+  }
+  if (isCorrect !== undefined && typeof isCorrect !== 'boolean') {
+    return res.status(400).json({ success: false, error: 'Invalid isCorrect' });
+  }
+
+  const requestedIsCorrect = typeof isCorrect === 'boolean' ? isCorrect : null;
+  const reviewFilter = { userId: req.user._id, reviewId };
+  const questionFilter = { _id: req.params.id, userId: req.user._id };
+  const findReplay = (session) => replayReview(
+    reviewFilter, questionFilter, requestedRating, requestedIsCorrect, session
+  );
+
   try {
-    const { rating: requestedRating, isCorrect } = req.body;
-    if (![1, 2, 3, 4].includes(requestedRating)) {
-      return res.status(400).json({ success: false, error: 'Invalid rating' });
-    }
+    // Progress and the unique review record commit or roll back together.
+    const result = await mongoose.connection.transaction(async (session) => {
+      const replay = await findReplay(session);
+      if (replay) return replay;
 
-    // Review progress and its history must commit together. Retrying a
-    // transient transaction conflict also prevents lost concurrent updates.
-    const question = await mongoose.connection.transaction(async (session) => {
-      const current = await Question.findOne({
-        _id: req.params.id,
-        userId: req.user._id,
-      }).session(session);
-
-      if (!current) return null;
+      const current = await Question.findOne(questionFilter).session(session);
+      if (!current) return { question: null };
 
       const identity = {
         userId: req.user._id,
@@ -290,25 +337,35 @@ const updateQuestionReview = async (req, res) => {
         ...identity,
         reviewedAt: current.lastReviewed,
         kind: 'review',
+        reviewId,
+        requestedRating,
+        requestedIsCorrect,
         rating,
         isCorrect: wasCorrect,
       }], { session });
 
-      return current;
+      return { question: current, replayed: false };
     });
 
-    if (!question) {
-      return res.status(404).json({ success: false, error: 'Question not found' });
-    }
-
-    return res.status(200).json({ success: true, data: question });
+    return sendReviewResult(res, result);
   } catch (error) {
+    // A simultaneous request may win the unique-index race. The failed
+    // transaction has rolled back, so safely read the committed result.
+    if (error.code === 11000) {
+      try {
+        const replay = await findReplay();
+        if (replay) return sendReviewResult(res, replay);
+      } catch (lookupError) {
+        console.error('Review replay lookup failed:', lookupError.name);
+      }
+    }
     console.error('Review transaction failed:', error.name);
     return res.status(500).json({ success: false, error: 'Failed to update review' });
   }
 };
 
 const getQuizQuestions = async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   try {
     const { subjectId, count = 10 } = req.query;
     if (
@@ -399,13 +456,13 @@ if (!subject) {
   .sort({ dueDate: 1 })
   .limit(quizCount);
        
-       return res.status(200).json({ success: true, count: fallbackQuestions.length, data: fallbackQuestions });
+       return res.status(200).json({ success: true, count: fallbackQuestions.length, data: withReviewIds(fallbackQuestions) });
     }
 
     res.status(200).json({
       success: true,
       count: questions.length,
-      data: questions,
+      data: withReviewIds(questions),
     });
   } catch (error) {
     console.error('❌ getQuizQuestions error:', error);
@@ -473,6 +530,7 @@ const bulkCreateQuestions=async(req,res)=>{
     }
 }
 const getDailyQuizQuestions = async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   try {
     const now = new Date();
 const count = Number(req.query.count ?? 20);
@@ -525,13 +583,13 @@ const count = Number(req.query.count ?? 20);
     },
   },
 ]);
-       return res.status(200).json({ success: true, count: fallback.length, data: fallback });
+       return res.status(200).json({ success: true, count: fallback.length, data: withReviewIds(fallback) });
     }
 
     res.status(200).json({
       success: true,
       count: questions.length,
-      data: questions,
+      data: withReviewIds(questions),
     });
   } catch (error) {
     console.error('❌ getDailyQuizQuestions error:', error);

@@ -85,6 +85,7 @@ const startServer=async()=>{
         await User.init();
         await AuthSession.init();
         await ReviewHistory.init();
+        await ReviewHistory.createIndexes();
         app.listen(PORT,'0.0.0.0',()=>{
             console.log(`Server running on port ${PORT}`)
         })
